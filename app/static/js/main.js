@@ -64,20 +64,25 @@ if (predictionForm) {
     active?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  function validateCurrentStep() {
-    const section = stepSections.find((s) => Number(s.dataset.step) === currentStep);
+  function validateStep(stepIdx) {
+    const section = stepSections.find((s) => Number(s.dataset.step) === stepIdx);
     if (!section) return true;
     const fields = Array.from(section.querySelectorAll("input, select, textarea")).filter(
       (el) => !el.disabled
     );
     const invalid = fields.find((el) => !el.checkValidity());
     if (invalid) {
+      showStep(stepIdx);
       predictionForm.classList.add("was-validated");
       invalid.scrollIntoView({ behavior: "smooth", block: "center" });
       invalid.focus?.();
       return false;
     }
     return true;
+  }
+
+  function validateCurrentStep() {
+    return validateStep(currentStep);
   }
 
   if (stepSections.length) {
@@ -93,8 +98,10 @@ if (predictionForm) {
       chip.addEventListener("click", () => {
         const target = Number(chip.dataset.stepJump);
         if (Number.isNaN(target)) return;
-        // Require current step to be valid before moving forward.
-        if (target > currentStep && !validateCurrentStep()) return;
+        // Validate each step up to the target before jumping forward.
+        for (let idx = currentStep; idx < target; idx += 1) {
+          if (!validateStep(idx)) return;
+        }
         showStep(target);
       });
     });
@@ -105,9 +112,15 @@ if (predictionForm) {
       e.preventDefault();
       e.stopPropagation();
       predictionForm.classList.add("was-validated");
-      // Scroll to first invalid field
       const first = predictionForm.querySelector(":invalid");
-      if (first) first.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (first) {
+        const stepEl = first.closest(".hc-step");
+        if (stepEl && !Number.isNaN(Number(stepEl.dataset.step))) {
+          showStep(Number(stepEl.dataset.step));
+        }
+        first.scrollIntoView({ behavior: "smooth", block: "center" });
+        first.focus?.();
+      }
       return;
     }
     const btn = predictionForm.querySelector("[type='submit']");

@@ -57,7 +57,11 @@ def _find_or_create_patient(patient_name: str, age: int, sex: int, doctor_id: st
         patient_record.sex = sex
         return patient_record
 
-    patient_identifier = "P" + str(Patient.query.count() + 1000).zfill(4)
+    next_num = Patient.query.count() + 1000
+    patient_identifier = f"P{next_num:04d}"
+    while Patient.query.filter_by(patient_id=patient_identifier).first() is not None:
+        next_num += 1
+        patient_identifier = f"P{next_num:04d}"
     patient_record = Patient(
         patient_id=patient_identifier,
         name=patient_name,

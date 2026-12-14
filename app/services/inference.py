@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import threading
 from typing import Any
 
 import joblib
@@ -89,19 +91,71 @@ def _build_explanation(payload: dict[str, float | int], probability: float, thre
     }
 
 
+_SMOKE_SAMPLE = {
+    "age": 55,
+    "sex": 1,
+    "cp": 0,
+    "trestbps": 120,
+    "chol": 200,
+    "fbs": 0,
+    "restecg": 0,
+    "thalachh": 150,
+    "exang": 0,
+    "oldpeak": 0.0,
+    "slope": 1,
+    "ca": 0,
+    "thal": 2,
+}
+
+logger = logging.getLogger(__name__)
+
+
 class InferenceService:
     def __init__(self, bundle_path: str) -> None:
         self.bundle_path = bundle_path
         self._bundle: dict[str, Any] | None = None
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _validate_bundle(bundle: dict[str, Any]) -> None:
+        smoke_frame = pd.DataFrame([_SMOKE_SAMPLE], columns=FEATURE_ORDER)
+        probs = np.asarray(bundle["calibrated_model"].predict_proba(smoke_frame))
+        if probs.ndim != 2 or probs.shape[1] < 2:
+            raise ValueError("Loaded calibrated_model returned an unexpected probability shape.")
+
+    def _load_or_rebuild_bundle(self) -> dict[str, Any]:
+        load_error: Exception | None = None
+        if os.path.exists(self.bundle_path):
+            try:
+                loaded = joblib.load(self.bundle_path)
+                self._validate_bundle(loaded)
+                return loaded
+            except Exception as exc:
+                load_error = exc
+                logger.warning(
+                    "Existing model bundle at %s failed compatibility check (%s); rebuilding.",
+                    self.bundle_path,
+                    exc,
+                )
+
+        try:
+            from training.quick_rebuild import rebuild_model_bundle
+
+            rebuilt = rebuild_model_bundle(self.bundle_path)
+            self._validate_bundle(rebuilt)
+            return rebuilt
+        except Exception as rebuild_exc:
+            detail = f"Load error: {load_error}; " if load_error else ""
+            raise ModelNotReadyError(
+                f"Promoted model bundle unavailable at {self.bundle_path}. {detail}Rebuild error: {rebuild_exc}"
+            ) from rebuild_exc
 
     @property
     def bundle(self) -> dict[str, Any]:
         if self._bundle is None:
-            if not os.path.exists(self.bundle_path):
-                raise ModelNotReadyError(
-                    f"Promoted model bundle was not found at {self.bundle_path}. Run train_models.py first."
-                )
-            self._bundle = joblib.load(self.bundle_path)
+            with self._lock:
+                if self._bundle is None:
+                    self._bundle = self._load_or_rebuild_bundle()
         return self._bundle
 
     @property

@@ -54,6 +54,14 @@ def create_app():
         _apply_runtime_migrations()
         _seed_data()
 
+    if os.environ.get("HEARTCARE_SKIP_WARMUP") != "1":
+        try:
+            from .services.inference import get_inference_service
+
+            _ = get_inference_service().bundle
+        except Exception as exc:
+            app.logger.warning("Inference bundle warmup failed: %s", exc)
+
     return app
 
 

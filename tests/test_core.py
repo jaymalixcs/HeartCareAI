@@ -99,6 +99,50 @@ class ClinicalWorkflowTests(unittest.TestCase):
         self.assertEqual(result["model_version"], "test-bundle")
         self.assertIn("explanation", result)
 
+    def test_inference_service_rebuilds_incompatible_bundle(self):
+        import os
+        import shutil
+
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        workbook = os.path.join(root_dir, "cleaned_heart_dataset.xlsx")
+        metrics_src = os.path.join(root_dir, "models", "metrics.json")
+        if not os.path.exists(workbook):
+            self.skipTest("cleaned_heart_dataset.xlsx not available")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            models_dir = os.path.join(temp_dir, "models")
+            os.makedirs(models_dir, exist_ok=True)
+            shutil.copy(workbook, os.path.join(temp_dir, "cleaned_heart_dataset.xlsx"))
+            if os.path.exists(metrics_src):
+                shutil.copy(metrics_src, os.path.join(models_dir, "metrics.json"))
+
+            bundle_path = os.path.join(models_dir, "model_bundle.joblib")
+            with open(bundle_path, "wb") as handle:
+                handle.write(b"incompatible-pickle-payload")
+
+            service = InferenceService(bundle_path)
+            result = service.predict_patient(
+                {
+                    "age": 63,
+                    "sex": 1,
+                    "cp": 3,
+                    "trestbps": 140,
+                    "chol": 250,
+                    "fbs": 1,
+                    "restecg": 1,
+                    "thalachh": 120,
+                    "exang": 1,
+                    "oldpeak": 2.0,
+                    "slope": 1,
+                    "ca": 2,
+                    "thal": 7,
+                }
+            )
+
+        self.assertEqual(result["prediction"], 1)
+        self.assertIn("model_breakdown", result)
+        self.assertIn("Random Forest", result["model_breakdown"])
+
 
 if __name__ == "__main__":
     unittest.main()
